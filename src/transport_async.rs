@@ -81,14 +81,21 @@ impl AsyncClient {
     /// single blocking `write_all` and expects one `ACK` byte (`ack[0] == ACK`,
     /// returning `InvalidData` otherwise). Tensors larger than
     /// [`MAX_TENSOR_BYTES`] are rejected per tensor with `InvalidInput` before
-    /// framing or transmission; aggregate batch memory across multiple tensors is
-    /// not separately capped here.
+    /// framing or transmission; an empty batch is rejected with `InvalidInput`
+    /// instead of writing nothing and waiting for an unrelated ACK. Aggregate
+    /// batch memory across multiple tensors is not separately capped here.
     ///
     /// Returns the number of wire bytes written (including all headers).
     ///
     /// **Telemetry**: records framing elapsed time (ms) into
     /// `Self::latency_samples` and adds `wire.len()` to `Self::bytes_sent`.
     pub fn batch_send(&mut self, tensors: &[&[u8]]) -> io::Result<usize> {
+        if tensors.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "batch must contain at least one tensor",
+            ));
+        }
         for tensor in tensors {
             if tensor.len() > MAX_TENSOR_BYTES {
                 return Err(io::Error::new(
