@@ -174,6 +174,40 @@ impl Chat {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) fn ssh_probe_options(&self) -> Result<SshOptions, String> {
+        Ok(SshOptions {
+            known_hosts: ssh_file(self.known_hosts.trim(), "known-hosts")?,
+            identity_file: ssh_file(self.identity_file.trim(), "SSH private key")?,
+            start_rpc: false,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn add_checked_cpu_worker(&mut self, worker_line: &str) -> Result<(), String> {
+        if self.add_job.is_some() || self.startup.is_some() || self.session.is_some() {
+            return Err("Stop the active Chat session before changing workers.".into());
+        }
+        let proposed = format!("{}\n{worker_line}", self.workers.trim())
+            .trim()
+            .to_owned();
+        let added = self
+            .added_devices
+            .iter()
+            .filter(|d| d.enabled)
+            .map(|device| {
+                let backend = build_worker_backend(device.backend_mode, &device.gpu_device)?;
+                discovered_worker(self.ssh_user.trim(), device.address, backend)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        merge_workers(&proposed, added.into_iter())?;
+        self.workers = proposed;
+        self.mode = ChatMode::Connected;
+        self.device_status =
+            "CPU endpoint added. Review the Chat worker settings before starting.".into();
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
     pub(crate) fn device_status(&self) -> &str {
         &self.device_status
     }
@@ -1025,6 +1059,22 @@ fn start_session(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn adding_verified_ssh_endpoint_only_updates_the_form() {
+        let mut chat = super::Chat::new();
+        chat.add_checked_cpu_worker("iliev@worker 2222 50052 CPU")
+            .unwrap();
+        assert_eq!(chat.workers, "iliev@worker 2222 50052 CPU");
+        assert!(!chat.start_rpc);
+        assert!(chat.mode == super::ChatMode::Connected);
+        assert!(chat.startup.is_none() && chat.session.is_none());
+        assert!(chat
+            .add_checked_cpu_worker("iliev@worker 2222 50052 CPU")
+            .is_err());
+        assert_eq!(chat.workers.lines().count(), 1);
+    }
+
     use super::*;
     use std::fs;
 
