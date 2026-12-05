@@ -592,3 +592,42 @@ coordinator. FASTLINK owns the forwards for this session and closes them when
 you stop the server. It also stops the CPU workers it started. If a tunnel exits, the app stops the session. Restore the
 worker and load the model again. Worker processes are administered separately.
 Use workers you trust with the model and inference data.
+
+### Easy SSH setup (Linux)
+
+Open **SSH machines** and choose **Find saved SSH machines**. This lists up
+to 32 simple, literal entries in your local `~/.ssh/config`, with no network
+probe. OpenSSH directives like includes, wildcard defaults, jump hosts and
+custom routing are not expanded. Use the manual hostname/IPv4, user and port
+fields for a direct endpoint not listed. Existing optional identity and
+known-hosts paths are selected in Chat, never uploaded.
+
+**Connect & check** authenticates only to the selected host, with strict
+host-key checking. It reads a small fixed POSIX report: CPU count, available
+memory, DRM devices and VRAM if exposed by sysfs, and whether
+`ggml-rpc-server` is on PATH or in `~/.local/bin`. It does not open tunnels,
+start processes other than the short read-only check, load a model, install
+anything, or check GPU backend compatibility. A missing executable may be
+installed in a different directory; the check does not scan it.
+
+**Add CPU worker & open Chat** records the verified endpoint in the session
+and switches to Chat. Review the worker options before loading a model.
+Starting a worker or using an existing RPC listener requires the usual
+explicit Chat action. This tab does not accept a new or changed host key.
+
+If the **CPU runtime** is missing on a direct Linux x86_64 worker, **Review CPU
+worker installation** shows the target and pinned release before anything
+changes. Confirm **Install CPU runtime** to download the official llama.cpp
+b12521 CPU bundle on that machine. FASTLINK checks SHA-256 before extraction,
+installs it under the remote user's `~/.local/fastlink/workers`, and verifies
+the result. It does not use sudo, enable services, change PATH, or start a worker.
+The worker needs `curl`, `tar`, `sha256sum`, internet access to GitHub and a
+compatible glibc. A GPU runtime or a different platform can be set up manually.
+This installer does not install llama-server on the coordinator or download
+models. Choose an existing local GGUF and explicit **Start model** action.
+
+In Chat, enable **Serve OpenAI-compatible API** before loading the model.
+The running panel exposes the loopback API URL and the exact model ID.
+Provider snippets refer to an environment variable for the API key; use the
+separate **Copy API key** action when configuring a client. FASTLINK does not
+write to Hermes/OpenCode configuration or allow unauthenticated API access.

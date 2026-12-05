@@ -258,8 +258,17 @@ fn rpc_command(port: u16, backend: &WorkerBackend) -> String {
     } else {
         ""
     };
+    let installed_cpu = if matches!(backend, WorkerBackend::Cpu) {
+        let installed = crate::worker_install::WORKER_INSTALL_RELATIVE_BINARY;
+        format!(
+            "worker=\"$HOME/{installed}\"; \
+             if [ -x \"$worker\" ]; then exec \"$worker\" --host 127.0.0.1 --port {port} --device CPU{threads}; fi; "
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "exec /bin/sh -c 'if ! command -v ggml-rpc-server >/dev/null 2>&1; then PATH=\"$HOME/.local/bin:$PATH\"; export PATH; fi; \
+        "exec /bin/sh -c '{installed_cpu}if ! command -v ggml-rpc-server >/dev/null 2>&1; then PATH=\"$HOME/.local/bin:$PATH\"; export PATH; fi; \
         command -v ggml-rpc-server >/dev/null 2>&1 || {{ echo \"ggml-rpc-server is missing on this worker\"; exit 127; }}; \
         exec ggml-rpc-server --host 127.0.0.1 --port {port} --device {device}{threads}'"
     )
@@ -510,7 +519,9 @@ mod tests {
             "exec ggml-rpc-server --host 127.0.0.1 --port 50052 --device CPU --threads 2'"
         ));
 
+        assert!(cpu_cmd.contains(".local/fastlink/workers/llama-b12521/ggml-rpc-server"));
         let gpu_cmd = ssh_args(&workers[1], 12346, &opts).pop().unwrap();
+        assert!(!gpu_cmd.contains(".local/fastlink/workers/"));
         assert!(gpu_cmd
             .contains("exec ggml-rpc-server --host 127.0.0.1 --port 50052 --device Vulkan0'"));
         assert!(!gpu_cmd.contains("--threads"));
