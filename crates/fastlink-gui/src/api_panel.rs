@@ -119,6 +119,72 @@ impl ApiPanel {
     }
 }
 
+const CLIENT_PROVIDER_ID: &str = "fastlink-local";
+const CLIENT_KEY_ENV: &str = "FASTLINK_API_KEY";
+
+/// Connection metadata only: no API key is retained or serialized.
+struct AgentClientSetup<'a> {
+    url: String,
+    model_id: &'a str,
+}
+
+impl<'a> AgentClientSetup<'a> {
+    fn new(options: &'a ApiServerOptions) -> Option<Self> {
+        options.bind.ip().is_loopback().then(|| Self {
+            url: options.base_url(),
+            model_id: &options.model_id,
+        })
+    }
+
+    fn hermes_yaml(&self) -> String {
+        // JSON string literals are also YAML double-quoted scalars. Keep IDs
+        // such as "null" or "123" as strings in YAML.
+        format!(
+            "providers:\n  {CLIENT_PROVIDER_ID}:\n    api: {}\n    transport: openai_chat\n    key_env: {CLIENT_KEY_ENV}\n    models:\n      - {}\n",
+            serde_json::json!(self.url),
+            serde_json::json!(self.model_id),
+        )
+    }
+
+    fn opencode_json(&self) -> String {
+        let config = serde_json::json!({
+            "provider": {
+                (CLIENT_PROVIDER_ID): {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "name": "FASTLINK",
+                    "options": {
+                        "baseURL": self.url,
+                        "apiKey": format!("{{env:{CLIENT_KEY_ENV}}}"),
+                    },
+                    "models": { (self.model_id): { "name": self.model_id } },
+                },
+            },
+        });
+        format!("{config:#}\n")
+    }
+
+    fn draw(&self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new("Connect agent clients").show(ui, |ui| {
+            ui.label(format!(
+                "Run the client on this machine. Set {CLIENT_KEY_ENV} in the client’s environment using Copy API key separately."
+            ));
+            ui.label("Merge the provider entry into the existing client config. The snippets do not contain the key.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Copy Hermes YAML").clicked() {
+                    ui.ctx().copy_text(self.hermes_yaml());
+                }
+                if ui.button("Copy OpenCode 1.x JSON").clicked() {
+                    ui.ctx().copy_text(self.opencode_json());
+                }
+            });
+            ui.label(format!(
+                "Choose {CLIENT_PROVIDER_ID} in “hermes model”, or {CLIENT_PROVIDER_ID}/{} in OpenCode.",
+                self.model_id,
+            ));
+        });
+    }
+}
+
 pub(crate) struct ApiLive {
     pub(crate) options: ApiServerOptions,
     metrics: Option<ApiMetrics>,
@@ -163,6 +229,9 @@ impl ApiLive {
             }
             ui.label(format!("Model {}", self.options.model_id));
         });
+        if let Some(setup) = AgentClientSetup::new(&self.options) {
+            setup.draw(ui);
+        }
         if let Some(metrics) = &self.metrics {
             let count = |value: Option<u64>| value.map_or("—".into(), |value| value.to_string());
             let rate =
@@ -188,5 +257,53 @@ impl ApiLive {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "fastlink-private-test-key-do-not-export";
+
+    fn options(host: &str, model: &str) -> ApiServerOptions {
+        ApiServerOptions::new(host, 18080, model, ApiKey::parse(KEY).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn hermes_snippet_only_references_the_key_and_quotes_yaml_scalars() {
+        let options = options("::1", "null");
+        let setup = AgentClientSetup::new(&options).unwrap();
+        let yaml = setup.hermes_yaml();
+        assert_eq!(
+            yaml,
+            "providers:\n  fastlink-local:\n    api: \"http://[::1]:18080/v1\"\n    transport: openai_chat\n    key_env: FASTLINK_API_KEY\n    models:\n      - \"null\"\n",
+        );
+        assert!(!yaml.contains(KEY));
+    }
+
+    #[test]
+    fn opencode_v1_snippet_registers_selected_model_without_setting_default() {
+        let options = options("127.0.0.1", "fastlink.local-1");
+        let setup = AgentClientSetup::new(&options).unwrap();
+        let json = setup.opencode_json();
+        assert!(!json.contains(KEY));
+        let config: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let provider = &config["provider"][CLIENT_PROVIDER_ID];
+        assert_eq!(provider["npm"], "@ai-sdk/openai-compatible");
+        assert_eq!(provider["options"]["baseURL"], "http://127.0.0.1:18080/v1");
+        assert_eq!(provider["options"]["apiKey"], "{env:FASTLINK_API_KEY}");
+        assert_eq!(
+            provider["models"]["fastlink.local-1"]["name"],
+            "fastlink.local-1"
+        );
+        assert!(config.get("model").is_none());
+    }
+
+    #[test]
+    fn client_snippets_are_not_available_for_non_loopback_options() {
+        let mut options = options("127.0.0.1", "fastlink");
+        options.bind = "192.0.2.1:18080".parse().unwrap();
+        assert!(AgentClientSetup::new(&options).is_none());
     }
 }

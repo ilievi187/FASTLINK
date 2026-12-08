@@ -6,6 +6,10 @@ use std::time::Duration;
 mod api_panel;
 mod chat;
 #[cfg(target_os = "linux")]
+mod ssh_setup;
+#[cfg(target_os = "linux")]
+mod worker_install;
+#[cfg(target_os = "linux")]
 mod workers;
 use chat::Chat;
 
@@ -69,6 +73,10 @@ struct GuiApp {
     state: AppState,
     chat: Chat,
     show_chat: bool,
+    #[cfg(target_os = "linux")]
+    ssh: ssh_setup::SshSetup,
+    #[cfg(target_os = "linux")]
+    show_ssh: bool,
 }
 
 impl GuiApp {
@@ -79,12 +87,20 @@ impl GuiApp {
             state,
             chat: Chat::new(),
             show_chat: false,
+            #[cfg(target_os = "linux")]
+            ssh: ssh_setup::SshSetup::new(),
+            #[cfg(target_os = "linux")]
+            show_ssh: false,
         }
     }
 }
 
 impl eframe::App for GuiApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "linux")]
+        if self.ssh.poll() {
+            ctx.request_repaint_after(Duration::from_millis(30));
+        }
         if self.chat.poll() {
             ctx.request_repaint_after(Duration::from_millis(30));
         }
@@ -111,6 +127,37 @@ impl eframe::App for GuiApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "linux")]
+        {
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(!self.show_chat && !self.show_ssh, "Devices and models")
+                    .clicked()
+                {
+                    self.show_chat = false;
+                    self.show_ssh = false;
+                }
+                if ui.selectable_label(self.show_ssh, "SSH machines").clicked() {
+                    self.show_ssh = true;
+                    self.show_chat = false;
+                }
+                if ui
+                    .selectable_label(self.show_chat && !self.show_ssh, "Chat")
+                    .clicked()
+                {
+                    self.show_chat = true;
+                    self.show_ssh = false;
+                }
+            });
+            if self.show_ssh {
+                if self.ssh.draw(ui, &mut self.chat) {
+                    self.show_ssh = false;
+                    self.show_chat = true;
+                }
+                return;
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.show_chat, false, "Devices and models");
             ui.selectable_value(&mut self.show_chat, true, "Chat");
