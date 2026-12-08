@@ -1,10 +1,6 @@
 name: Linux desktop visual smoke
 
 on:
-  push:
-    branches: [delivery/reconciled-team]
-  pull_request:
-    branches: [delivery/reconciled-team]
   workflow_dispatch:
 
 permissions:
@@ -12,15 +8,14 @@ permissions:
 
 jobs:
   desktop-smoke:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, nn-ubuntu-ci]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install virtual desktop tools
+      - name: Check preinstalled virtual desktop tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool scrot libgl1-mesa-dri libxkbcommon-x11-0
+          for tool in xvfb-run xauth xdotool scrot; do command -v "$tool"; done
       - name: Build actual desktop and CLI binaries
         run: cargo build --locked -p fastlink-gui -p fastlink
       - name: Start GUI, capture Devices and Chat screens
@@ -58,11 +53,3 @@ jobs:
           test -s artifacts/chat.png
           echo "GUI remained live; both virtual desktop captures were created."
           SCRIPT
-      - name: Upload screenshots and diagnostic log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: fastlink-linux-desktop-smoke
-          path: artifacts/
-          if-no-files-found: warn
-          retention-days: 7

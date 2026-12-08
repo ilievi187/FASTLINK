@@ -449,6 +449,29 @@ fn rejects_invalid_tensor_headers() {
     assert_rejected(&payload);
 }
 
+#[cfg(feature = "rpc-v3-transport")]
+#[test]
+fn async_client_rejects_empty_batch_without_waiting_for_ack() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    let server = thread::spawn(move || {
+        let (mut sock, _) = listener.accept().expect("accept");
+        // A correct client rejects an empty batch before sending anything and
+        // before waiting for an ACK. This unsolicited ACK lets the buggy client
+        // terminate instead of hanging the test.
+        sock.write_all(&[fastlink::ACK])
+            .expect("write unsolicited ack");
+    });
+
+    let mut client = fastlink::AsyncClient::new(addr).expect("connect");
+    let error = client
+        .batch_send(&[])
+        .expect_err("empty batch must be rejected");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(client.bytes_sent(), 0);
+    server.join().expect("server thread");
+}
+
 #[test]
 fn loopback_latency_and_byte_counter_sanity() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
